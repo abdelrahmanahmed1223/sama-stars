@@ -47,15 +47,16 @@ async function openWith(password) {
 }
 
 /* ======================= الموسيقى (مشفرة) ======================= */
-let MUSIC = null, musicKey = null, musicTried = false;
+let MUSIC = null, PASS = null, musicTried = false;
 
-async function loadMusic(key) {
-  if (musicTried) return;
+async function loadMusic() {
+  if (musicTried || !PASS) return;
   musicTried = true;
   try {
     const r = await fetch('song.json', { cache: 'no-store' });
     if (!r.ok) return;
     const p = await r.json();
+    const key = await deriveKey(PASS, b64ToBytes(p.salt), p.iter);
     const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(p.iv) }, key, b64ToBytes(p.ct));
     const url = URL.createObjectURL(new Blob([plain], { type: 'audio/mp4' }));
     const a = new Audio();
@@ -442,7 +443,8 @@ gateForm.addEventListener('submit', async (e) => {
     CONTENT = res.data;
     applyContent();
     unlock();
-    loadMusic(res.key);
+    PASS = val;
+    loadMusic();
   } catch (err) {
     fail();
   } finally {
