@@ -43,7 +43,31 @@ async function openWith(password) {
   const p = await payloadPromise;
   const key = await deriveKey(password, b64ToBytes(p.salt), p.iter);
   const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(p.iv) }, key, b64ToBytes(p.ct));
-  return JSON.parse(new TextDecoder().decode(plain));
+  return { data: JSON.parse(new TextDecoder().decode(plain)), key };
+}
+
+/* ======================= الموسيقى (مشفرة) ======================= */
+let MUSIC = null, musicKey = null, musicTried = false;
+
+async function loadMusic(key) {
+  if (musicTried) return;
+  musicTried = true;
+  try {
+    const r = await fetch('song.json', { cache: 'no-store' });
+    if (!r.ok) return;
+    const p = await r.json();
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(p.iv) }, key, b64ToBytes(p.ct));
+    const url = URL.createObjectURL(new Blob([plain], { type: 'audio/mp4' }));
+    const a = new Audio();
+    a.src = url; a.loop = true; a.volume = 0.55; a.preload = 'auto';
+    a.muted = !soundOn;
+    MUSIC = a; window.__music = a;
+  } catch (e) { /* الصوت مش أساسي */ }
+}
+
+function startMusic() {
+  if (!MUSIC) return;
+  if (MUSIC.paused) { MUSIC.play().catch(() => {}); }
 }
 
 /* ======================= صوت ======================= */
@@ -71,7 +95,7 @@ function chime(freq, when = 0, gain = 0.05) {
   const g2 = a.createGain(); g2.gain.value = 0.28;
   o.connect(lp); o2.connect(g2); g2.connect(lp); lp.connect(g); g.connect(a.destination);
   g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(gain, t + 0.012);
+  g.gain.exponentialRampToValueAtTime(MUSIC && !MUSIC.paused ? gain * 0.62 : gain, t + 0.012);
   g.gain.exponentialRampToValueAtTime(0.0001, t + 1.5);
   o.start(t); o2.start(t); o.stop(t + 1.6); o2.stop(t + 1.6);
 }
@@ -103,6 +127,7 @@ soundBtn.addEventListener('click', () => {
   localStorage.setItem('sama-sound', soundOn ? 'on' : 'off');
   soundBtn.classList.toggle('off', !soundOn);
   soundBtn.setAttribute('aria-pressed', String(soundOn));
+  if (MUSIC) { MUSIC.muted = !soundOn; if (soundOn) startMusic(); }
   if (soundOn) chime(880);
 });
 soundBtn.classList.toggle('off', !soundOn);
@@ -329,6 +354,7 @@ function closeSheet() {
 }
 
 function openStar(i) {
+  startMusic();
   const s = LINES[i];
   openSheet(s.label, s.text);
   chime(440 * Math.pow(2, (i % 7) / 12), 0, 0.045);
@@ -340,6 +366,7 @@ function openStar(i) {
 
 /* ======================= الخطاب ======================= */
 function openLetter() {
+  startMusic();
   letterText.textContent = CONTENT.closing;
   letterSign.textContent = CONTENT.sign;
   letter.hidden = false;
@@ -411,9 +438,11 @@ gateForm.addEventListener('submit', async (e) => {
   const label = gateBtn.textContent;
   gateBtn.textContent = '...';
   try {
-    CONTENT = await openWith(val);
+    const res = await openWith(val);
+    CONTENT = res.data;
     applyContent();
     unlock();
+    loadMusic(res.key);
   } catch (err) {
     fail();
   } finally {
@@ -425,6 +454,7 @@ pw.addEventListener('input', () => { gateErr.classList.remove('show'); });
 introBtn.addEventListener('click', () => {
   intro.classList.remove('on');
   setTimeout(() => { intro.hidden = true; }, 900);
+  startMusic();
   chime(660, 0, 0.04);
 });
 
